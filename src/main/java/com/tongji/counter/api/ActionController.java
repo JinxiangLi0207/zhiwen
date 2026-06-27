@@ -35,7 +35,7 @@ public class ActionController {
     public ResponseEntity<Map<String, Object>> like(@Valid @RequestBody ActionRequest req,
                                                     @AuthenticationPrincipal Jwt jwt) {
         long uid = jwtService.extractUserId(jwt);
-        boolean changed = counterService.like(req.getEntityType(), req.getEntityId(), uid, req.getAuthorId());
+        boolean changed = counterService.like(req.getEntityType(), req.getEntityId(), uid);
         return ResponseEntity.ok(Map.of(
                 "changed", changed, // 标识这次操作是否改变状态（避免重复点击）
                 "liked", counterService.isLiked(req.getEntityType(), req.getEntityId(), uid)
@@ -49,7 +49,7 @@ public class ActionController {
     public ResponseEntity<Map<String, Object>> unlike(@Valid @RequestBody ActionRequest req,
                                                       @AuthenticationPrincipal Jwt jwt) {
         long uid = jwtService.extractUserId(jwt);
-        boolean changed = counterService.unlike(req.getEntityType(), req.getEntityId(), uid, req.getAuthorId());
+        boolean changed = counterService.unlike(req.getEntityType(), req.getEntityId(), uid);
         return ResponseEntity.ok(Map.of(
                 "changed", changed, // 状态是否发生变化
                 "liked", counterService.isLiked(req.getEntityType(), req.getEntityId(), uid)
@@ -63,7 +63,7 @@ public class ActionController {
     public ResponseEntity<Map<String, Object>> fav(@Valid @RequestBody ActionRequest req,
                                                    @AuthenticationPrincipal Jwt jwt) {
         long uid = jwtService.extractUserId(jwt);
-        boolean changed = counterService.fav(req.getEntityType(), req.getEntityId(), uid, req.getAuthorId());
+        boolean changed = counterService.fav(req.getEntityType(), req.getEntityId(), uid);
         return ResponseEntity.ok(Map.of(
                 "changed", changed, // 状态是否发生变化
                 "faved", counterService.isFaved(req.getEntityType(), req.getEntityId(), uid)
@@ -77,7 +77,7 @@ public class ActionController {
     public ResponseEntity<Map<String, Object>> unfav(@Valid @RequestBody ActionRequest req,
                                                      @AuthenticationPrincipal Jwt jwt) {
         long uid = jwtService.extractUserId(jwt);
-        boolean changed = counterService.unfav(req.getEntityType(), req.getEntityId(), uid, req.getAuthorId());
+        boolean changed = counterService.unfav(req.getEntityType(), req.getEntityId(), uid);
         return ResponseEntity.ok(Map.of(
                 "changed", changed, // 状态是否发生变化
                 "faved", counterService.isFaved(req.getEntityType(), req.getEntityId(), uid)

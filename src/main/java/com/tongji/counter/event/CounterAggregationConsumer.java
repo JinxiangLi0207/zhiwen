@@ -1,9 +1,13 @@
 package com.tongji.counter.event;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.tongji.counter.schema.CounterKeys;
 import com.tongji.counter.schema.CounterSchema;
 import com.tongji.counter.schema.UserCounterKeys;
+import com.tongji.knowpost.mapper.KnowPostMapper;
+import com.tongji.knowpost.model.KnowPost;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -11,6 +15,7 @@ import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,10 +33,18 @@ public class CounterAggregationConsumer {
     private final DefaultRedisScript<Long> entityIncrScript;
     private final DefaultRedisScript<Long> userIncrScript;
     private final DefaultRedisScript<Long> decrScript;
+    private final DefaultRedisScript<Long> aggregateScript;
+    private final KnowPostMapper knowPostMapper;
+    private final Cache<Long, Long> authorCache;
 
-    public CounterAggregationConsumer(ObjectMapper objectMapper, StringRedisTemplate redis) {
+    public CounterAggregationConsumer(ObjectMapper objectMapper, StringRedisTemplate redis, KnowPostMapper knowPostMapper) {
         this.objectMapper = objectMapper;
         this.redis = redis;
+        this.knowPostMapper = knowPostMapper;
+        this.authorCache = Caffeine.newBuilder()
+                .maximumSize(100_000)
+                .expireAfterWrite(Duration.ofMinutes(30))
+                .build();
 
         this.entityIncrScript = new DefaultRedisScript<>();
         this.entityIncrScript.setResultType(Long.class);
@@ -44,40 +57,65 @@ public class CounterAggregationConsumer {
         this.decrScript = new DefaultRedisScript<>();
         this.decrScript.setResultType(Long.class);
         this.decrScript.setScriptText(DECR_FIELD_LUA);
+
+        this.aggregateScript = new DefaultRedisScript<>();
+        this.aggregateScript.setResultType(Long.class);
+        this.aggregateScript.setScriptText(AGGREGATE_LUA);
     }
 
     @KafkaListener(topics = CounterTopics.EVENTS, groupId = "counter-agg")
     public void onMessage(String message, Acknowledgment ack) throws Exception {
         CounterEvent evt = objectMapper.readValue(message, CounterEvent.class);
         try {
-            redis.opsForHash().increment(
-                    CounterKeys.aggKey(evt.getEntityType(), evt.getEntityId()),
-                    String.valueOf(evt.getIdx()),
-                    evt.getDelta()
-            );
-            aggregateAuthorCounter(evt);
+            Long authorId = resolveAuthorId(evt);
+            String entityAggKey = CounterKeys.aggKey(evt.getEntityType(), evt.getEntityId());
+            if (authorId == null) {
+                redis.execute(aggregateScript, List.of(entityAggKey),
+                        String.valueOf(evt.getIdx()),
+                        String.valueOf(evt.getDelta()));
+            } else {
+                redis.execute(aggregateScript, List.of(entityAggKey, userAggKey(authorId)),
+                        String.valueOf(evt.getIdx()),
+                        String.valueOf(evt.getDelta()),
+                        authorField(evt));
+            }
             ack.acknowledge();
         } catch (Exception ex) {
             // Do not ack. Kafka will retry this event.
         }
     }
 
-    private void aggregateAuthorCounter(CounterEvent evt) {
-        Long authorId = evt.getAuthorId();
-        if (authorId == null || authorId <= 0 || !"knowpost".equals(evt.getEntityType())) {
-            return;
+    private Long resolveAuthorId(CounterEvent evt) {
+        if (!"knowpost".equals(evt.getEntityType()) || authorField(evt) == null) {
+            return null;
         }
+        if (evt.getEntityId() == null || evt.getEntityId().isBlank()) {
+            return null;
+        }
+        Long postId;
+        try {
+            postId = Long.parseLong(evt.getEntityId());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+        Long cached = authorCache.getIfPresent(postId);
+        if (cached != null) {
+            return cached;
+        }
+        KnowPost post = knowPostMapper.findById(postId);
+        if (post == null || post.getCreatorId() == null || post.getCreatorId() <= 0) {
+            return null;
+        }
+        authorCache.put(postId, post.getCreatorId());
+        return post.getCreatorId();
+    }
 
-        String field = switch (evt.getMetric()) {
+    private String authorField(CounterEvent evt) {
+        return switch (evt.getMetric()) {
             case "like" -> "4";
             case "fav" -> "5";
             default -> null;
         };
-        if (field == null) {
-            return;
-        }
-
-        redis.opsForHash().increment(userAggKey(authorId), field, evt.getDelta());
     }
 
     @Scheduled(fixedDelay = 1000L)
@@ -167,6 +205,17 @@ public class CounterAggregationConsumer {
     private static String userAggKey(long authorId) {
         return USER_AGG_PREFIX + authorId;
     }
+
+    private static final String AGGREGATE_LUA = """
+            local entityAggKey = KEYS[1]
+            local entityField = ARGV[1]
+            local delta = tonumber(ARGV[2])
+            redis.call('HINCRBY', entityAggKey, entityField, delta)
+            if #KEYS > 1 and ARGV[3] and ARGV[3] ~= '' then
+                redis.call('HINCRBY', KEYS[2], ARGV[3], delta)
+            end
+            return 1
+            """;
 
     private static final String INCR_ENTITY_FIELD_LUA = """
             local cntKey = KEYS[1]

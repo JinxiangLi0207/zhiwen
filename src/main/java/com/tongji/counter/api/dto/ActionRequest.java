@@ -14,9 +14,4 @@ public class ActionRequest {
     @NotBlank
     private String entityId;
 
-    /**
-     * Optional owner of the target entity. When present, author-level counters can
-     * be updated asynchronously without querying MySQL on the request thread.
-     */
-    private Long authorId;
 }

@@ -28,7 +28,15 @@ public class CounterEvent {
         this.authorId = authorId;
     }
 
+    public CounterEvent(String entityType, String entityId, String metric, int idx, long userId, int delta) {
+        this(entityType, entityId, metric, idx, userId, delta, null);
+    }
+
     public static CounterEvent of(String entityType, String entityId, String metric, int idx, long userId, int delta, Long authorId) {
         return new CounterEvent(entityType, entityId, metric, idx, userId, delta, authorId);
+    }
+
+    public static CounterEvent of(String entityType, String entityId, String metric, int idx, long userId, int delta) {
+        return new CounterEvent(entityType, entityId, metric, idx, userId, delta);
     }
 }

@@ -72,8 +72,8 @@ public class CounterServiceImpl implements CounterService {
      * @return 是否发生状态变化（幂等）
      */
     @Override
-    public boolean like(String entityType, String entityId, long userId, Long authorId) {
-        return toggle(entityType, entityId, userId, "like", CounterSchema.IDX_LIKE, true, authorId);
+    public boolean like(String entityType, String entityId, long userId) {
+        return toggle(entityType, entityId, userId, "like", CounterSchema.IDX_LIKE, true);
     }
 
     /**
@@ -81,24 +81,24 @@ public class CounterServiceImpl implements CounterService {
      * 产出增量事件（delta=-1），异步聚合到计数快照。
      */
     @Override
-    public boolean unlike(String entityType, String entityId, long userId, Long authorId) {
-        return toggle(entityType, entityId, userId, "like", CounterSchema.IDX_LIKE, false, authorId);
+    public boolean unlike(String entityType, String entityId, long userId) {
+        return toggle(entityType, entityId, userId, "like", CounterSchema.IDX_LIKE, false);
     }
 
     /**
      * 收藏：位图原子置位，并产出增量事件（delta=+1）。
      */
     @Override
-    public boolean fav(String entityType, String entityId, long userId, Long authorId) {
-        return toggle(entityType, entityId, userId, "fav", CounterSchema.IDX_FAV, true, authorId);
+    public boolean fav(String entityType, String entityId, long userId) {
+        return toggle(entityType, entityId, userId, "fav", CounterSchema.IDX_FAV, true);
     }
 
     /**
      * 取消收藏：位图原子清零，并产出增量事件（delta=-1）。
      */
     @Override
-    public boolean unfav(String entityType, String entityId, long userId, Long authorId) {
-        return toggle(entityType, entityId, userId, "fav", CounterSchema.IDX_FAV, false, authorId);
+    public boolean unfav(String entityType, String entityId, long userId) {
+        return toggle(entityType, entityId, userId, "fav", CounterSchema.IDX_FAV, false);
     }
 
     /**
@@ -110,7 +110,7 @@ public class CounterServiceImpl implements CounterService {
      * @param idx 指标索引（用于 SDS 固定结构定位）
      * @param add 是否置位（true=添加，false=移除）
      */
-    private boolean toggle(String etype, String eid, long uid, String metric, int idx, boolean add, Long authorId) {
+    private boolean toggle(String etype, String eid, long uid, String metric, int idx, boolean add) {
         // 固定分片定位：按用户ID映射到 chunk 与分片内 bit 偏移，避免单键膨胀与热点
         long chunk = BitmapShard.chunkOf(uid);
         // 分片内位偏移
@@ -123,7 +123,7 @@ public class CounterServiceImpl implements CounterService {
         if (ok) {
             int delta = add ? 1 : -1;
             // 产出计数事件，Kafka 消费侧异步聚合到实体/作者维度计数
-            CounterEvent event = CounterEvent.of(etype, eid, metric, idx, uid, delta, authorId);
+            CounterEvent event = CounterEvent.of(etype, eid, metric, idx, uid, delta);
             eventProducer.publish(event);
             // 本地事件：触发缓存失效/旁路更新等快速路径
             eventPublisher.publishEvent(event);
